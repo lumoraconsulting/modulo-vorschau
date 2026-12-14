@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#eef2f5">
+<title>Modulo · Demo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='13' height='13' rx='3' fill='%23f26a2e'/%3E%3Crect x='17' y='2' width='13' height='13' rx='3' fill='%230f2233'/%3E%3Crect x='2' y='17' width='13' height='13' rx='3' fill='%2319b2a0'/%3E%3Crect x='17' y='17' width='13' height='13' rx='3' fill='%230f2233'/%3E%3C/svg%3E">
+<style id="lader-stil">
+  body { margin: 0; background: #eef2f5; }
+  .ml-laden { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; text-align: center; color: #0f2233; font: 15px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; }
+  .ml-marke { display: grid; grid-template-columns: 16px 16px; gap: 3px; width: 35px; margin: 0 auto 18px; }
+  .ml-marke i { width: 16px; height: 16px; border-radius: 4px; background: #0f2233; }
+  .ml-marke i:nth-child(1) { background: #f26a2e; }
+  .ml-marke i:nth-child(3) { background: #19b2a0; }
+  .ml-punkt { width: 28px; height: 28px; margin: 0 auto 12px; border-radius: 50%; border: 3px solid #dde3ea; border-top-color: #f26a2e; animation: drehen 0.8s linear infinite; }
+  .ml-karte { max-width: 360px; padding: 24px; border: 1px solid #dde3ea; border-radius: 12px; background: #fff; }
+  .ml-karte strong { display: block; font-size: 16px; margin-bottom: 6px; }
+  .ml-karte p, .ml-laden p { margin: 0; color: #64748b; }
+  @keyframes drehen { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="ml-laden" id="ml-laden"><div><div class="ml-marke" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="ml-punkt"></div><p>Die Demo wird geladen …</p></div></div>
+<script type="module">
+// Lädt die verschlüsselte Demo. Der Schlüssel kommt einmal über den Link (#k=…) und bleibt danach im Browser, damit
+// Neuladen ohne Link funktioniert. ?modus=film (auch rundgang, plan, haus, explosion) springt direkt in eine Ansicht.
+const SPEICHER = "modulo-vorschau-schluessel";
+const box = document.getElementById("ml-laden");
+const marke = box.querySelector(".ml-marke").outerHTML;
+const hinweis = (titel, text) => { box.innerHTML = `<div class="ml-karte">${marke}<strong>${titel}</strong><p>${text}</p></div>`; };
+const bytes = (s) => {
+  const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)), (z) => z.charCodeAt(0));
+};
+
+// Link mit Schlüssel auch dann übernehmen, wenn er in einen schon offenen Tab eingefügt wird (dort lädt der Browser
+// bei geänderter Raute nicht neu). Danach verschwindet der Schlüssel aus der Adresszeile.
+const ausRaute = () => new URLSearchParams(location.hash.slice(1));
+const uebernehmen = (k) => {
+  localStorage.setItem(SPEICHER, k);
+  history.replaceState(null, "", `${location.pathname}${location.search}`);
+};
+addEventListener("hashchange", () => {
+  const k = ausRaute().get("k");
+  if (!k) return;
+  uebernehmen(k);
+  location.reload();
+});
+
+const ausLink = ausRaute().get("k");
+if (ausLink) uebernehmen(ausLink);
+const roh = ausLink || localStorage.getItem(SPEICHER);
+
+if (!roh || !window.crypto?.subtle) {
+  hinweis("Link unvollständig", "Bitte den vollständigen Link öffnen, der verschickt wurde.");
+} else if (!("DecompressionStream" in window)) {
+  hinweis("Browser zu alt", "Bitte den Browser aktualisieren und den Link noch einmal öffnen.");
+} else {
+  try {
+    const schluessel = await crypto.subtle.importKey("raw", bytes(roh), "AES-GCM", false, ["decrypt"]);
+    const antwort = await fetch("d/paket.bin?v=04b1a3f89348", { cache: "no-cache" });
+    if (!antwort.ok) throw new Error(`Paket nicht geladen (${antwort.status})`);
+    const puffer = await antwort.arrayBuffer();
+    let klar = null;
+    try {
+      klar = await crypto.subtle.decrypt({ name: "AES-GCM", iv: puffer.slice(0, 12) }, schluessel, puffer.slice(12));
+    } catch {
+      localStorage.removeItem(SPEICHER);
+      hinweis("Link nicht mehr gültig", "Bitte nach dem aktuellen Link fragen.");
+    }
+    if (klar) {
+      const text = await new Response(new Blob([klar]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+      const paket = JSON.parse(text);
+      document.getElementById("lader-stil").remove();
+      const stil = document.createElement("style");
+      stil.textContent = paket.css;
+      document.head.append(stil);
+      document.body.innerHTML = paket.body;
+      const skript = document.createElement("script");
+      skript.type = "module";
+      skript.textContent = paket.js;
+      document.body.append(skript);
+    }
+  } catch (fehler) {
+    console.error(fehler);
+    hinweis("Das hat nicht geklappt", "Bitte die Seite neu laden.");
+  }
+}
+</script>
+</body>
+</html>
